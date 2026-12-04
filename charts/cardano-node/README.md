@@ -40,6 +40,33 @@ cardanoConfigs:
     tag: "20261027-1"
 ```
 
+## Service session affinity
+
+`service.sessionAffinity` controls the ordinary and headless Services and defaults
+to `ClientIP`, preserving client IP affinity on the ordinary Service. Set it to
+`None` to select a ready backend independently for each new connection:
+
+```yaml
+service:
+  sessionAffinity: None
+```
+
+Existing connections keep their backend until they disconnect. Headless DNS
+clients select pod addresses directly and do not use Service load balancing.
+The optional `service.sessionAffinityConfig` is rendered only with `ClientIP`;
+its default `{}` omits the field and uses the Kubernetes default timeout.
+
+```yaml
+service:
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 120
+```
+
+The timeout must be an integer between 1 and 86400 seconds. Changing these
+settings updates the Services without changing the StatefulSet or its PVCs.
+
 ## Internal peer mesh
 
 `topology.mesh.enabled` generates a topology for each pod before the node starts.

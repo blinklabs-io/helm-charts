@@ -123,6 +123,38 @@
           ]
         }
       }
+    },
+    "service": {
+      "type": "object",
+      "required": [
+        "sessionAffinity"
+      ],
+      "properties": {
+        "sessionAffinity": {
+          "type": "string",
+          "enum": [
+            "ClientIP",
+            "None"
+          ]
+        },
+        "sessionAffinityConfig": {
+          "type": "object",
+          "properties": {
+            "clientIP": {
+              "type": "object",
+              "properties": {
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 86400
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      }
     }
   }
 }
