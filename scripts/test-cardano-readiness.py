@@ -206,6 +206,11 @@ class ChartTests(unittest.TestCase):
         for timeout in [1, 86400]:
             self.render({"service": {"sessionAffinityConfig": {"clientIP": {"timeoutSeconds": timeout}}}})
 
+    def test_service_affinity_rejects_unknown_configuration_keys(self):
+        for config in [{"clientIp": {"timeoutSeconds": 120}}, {"clientIP": {"timeoutSecond": 120}}, {"clientIP": {"timeoutSeconds": 120, "extra": True}}]:
+            with self.subTest(config=config):
+                self.render({"service": {"sessionAffinityConfig": config}}, valid=False)
+
     def test_custom_socket_proxy_port(self):
         docs = self.render({"availability": {"enabled": True}, "service": {"ports": {"socatNtc": {"targetPort": 30333}}}})
         socat = self.sts(docs)["spec"]["template"]["spec"]["containers"][1]
