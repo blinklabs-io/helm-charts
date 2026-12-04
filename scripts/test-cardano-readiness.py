@@ -177,6 +177,35 @@ class ChartTests(unittest.TestCase):
             self.assertEqual(service["spec"].get("publishNotReadyAddresses", False), service["spec"].get("clusterIP") == "None")
         self.assertEqual(next(d for d in docs if d["kind"] == "PodDisruptionBudget")["spec"]["selector"], sts["spec"]["selector"])
 
+    def test_service_affinity_defaults_and_custom_timeout(self):
+        for config in [{}, {"clientIP": {"timeoutSeconds": 120}}]:
+            with self.subTest(config=config):
+                docs = self.render({"service": {"sessionAffinityConfig": config}})
+                for service in [d for d in docs if d["kind"] == "Service"]:
+                    self.assertEqual(service["spec"]["sessionAffinity"], "ClientIP")
+                    if config:
+                        self.assertEqual(service["spec"]["sessionAffinityConfig"], config)
+                    else:
+                        self.assertNotIn("sessionAffinityConfig", service["spec"])
+
+    def test_service_affinity_none_preserves_workload(self):
+        original = self.sts(self.render({}))
+        docs = self.render({"service": {"sessionAffinity": "None", "sessionAffinityConfig": {"clientIP": {"timeoutSeconds": 120}}}})
+        self.assertEqual(self.sts(docs), original)
+        for service in [d for d in docs if d["kind"] == "Service"]:
+            self.assertEqual(service["spec"]["sessionAffinity"], "None")
+            self.assertNotIn("sessionAffinityConfig", service["spec"])
+
+    def test_service_affinity_rejects_invalid_values(self):
+        for affinity in ["RoundRobin", "", None, False, 1]:
+            with self.subTest(affinity=affinity):
+                self.render({"service": {"sessionAffinity": affinity}}, valid=False)
+        for timeout in [0, 86401, "120", 1.5, False]:
+            with self.subTest(timeout=timeout):
+                self.render({"service": {"sessionAffinityConfig": {"clientIP": {"timeoutSeconds": timeout}}}}, valid=False)
+        for timeout in [1, 86400]:
+            self.render({"service": {"sessionAffinityConfig": {"clientIP": {"timeoutSeconds": timeout}}}})
+
     def test_custom_socket_proxy_port(self):
         docs = self.render({"availability": {"enabled": True}, "service": {"ports": {"socatNtc": {"targetPort": 30333}}}})
         socat = self.sts(docs)["spec"]["template"]["spec"]["containers"][1]

@@ -41,6 +41,10 @@ service:
 # annotations:
 #   external-dns.alpha.kubernetes.io/hostname: "my-service.example.com"
   type: ClusterIP
+  # Applies to both Services; headless DNS clients select their own pod address.
+  sessionAffinity: ClientIP
+  # Rendered only for ClientIP affinity; empty uses the Kubernetes timeout.
+  sessionAffinityConfig: {}
   ports:
     ntn:
       port: 3001

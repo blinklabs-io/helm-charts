@@ -26,5 +26,11 @@ spec:
   selector:
     cardano_network: {{ include "cardano-node.network" . }}
     app.kubernetes.io/name: {{ include "cardano-node.fullname" . }}
-  sessionAffinity: ClientIP
+  sessionAffinity: {{ .Values.service.sessionAffinity | quote }}
+  {{- if eq .Values.service.sessionAffinity "ClientIP" }}
+  {{- with .Values.service.sessionAffinityConfig }}
+  sessionAffinityConfig:
+{{ toYaml . | indent 4 }}
+  {{- end }}
+  {{- end }}
   type: {{ .Values.service.type }}
