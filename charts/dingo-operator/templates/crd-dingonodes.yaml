@@ -1773,6 +1773,36 @@ spec:
                   accessMode:
                     default: ReadWriteOnce
                     type: string
+                  cloneFrom:
+                    description: |-
+                      CloneFrom bootstraps the data volume by CSI volume cloning from an
+                      existing, synced data claim instead of a full sync. Unset, the node
+                      bootstraps as before.
+
+                      The operator creates a data claim whose dataSource is the source claim
+                      only for an ordinal that has no claim yet. It never changes an existing
+                      claim, never touches the source, and never starts a full resync in place
+                      of a refused clone: while the source is refused, the node is not scaled
+                      onto the ordinals that lack a claim and the DataCloneReady condition
+                      names the reason. Only the data claim is cloned; signing keys live in
+                      Secrets and memory-backed volumes and are not part of it.
+                    properties:
+                      claimName:
+                        description: |-
+                          ClaimName of the source data claim in the DingoNode's namespace. It must
+                          be Bound, carry the same cardano_network and dingo.blinklabs.io/
+                          storage-mode labels as this node's data claims, use the storage class of
+                          the new claim, have a capacity no larger than persistence.size, be a volume
+                          of the CSI driver that class names, be reachable under spec.nodeSelector,
+                          not be one of this node's own data claims, and not be mounted by a
+                          running pod: stop the node that uses it first.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                        type: string
+                    required:
+                    - claimName
+                    type: object
                   size:
                     anyOf:
                     - type: integer
