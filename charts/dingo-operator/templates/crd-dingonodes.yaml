@@ -992,6 +992,147 @@ spec:
                     maximum: 65535
                     minimum: 0
                     type: integer
+                  barkIngressFrom:
+                    description: |-
+                      BarkIngressFrom grants access to the Bark port using standard
+                      NetworkPolicy peers. Bark serves node management services alongside
+                      ArchiveService and is meant to stay private, so it never shares the
+                      other APIs' peers. When empty, only clients labelled
+                      dingo.blinklabs.io/bark=allowed are admitted; cross-namespace clients
+                      must label their namespace too.
+                    items:
+                      description: |-
+                        NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                        fields are allowed
+                      properties:
+                        ipBlock:
+                          description: |-
+                            ipBlock defines policy on a particular IPBlock. If this field is set then
+                            neither of the other fields can be.
+                          properties:
+                            cidr:
+                              description: |-
+                                cidr is a string representing the IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                              type: string
+                            except:
+                              description: |-
+                                except is a slice of CIDRs that should not be included within an IPBlock
+                                Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                Except values will be rejected if they are outside the cidr range
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - cidr
+                          type: object
+                        namespaceSelector:
+                          description: |-
+                            namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                            standard label selector semantics; if present but empty, it selects all namespaces.
+
+                            If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the namespaces selected by namespaceSelector.
+                            Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        podSelector:
+                          description: |-
+                            podSelector is a label selector which selects pods. This field follows standard label
+                            selector semantics; if present but empty, it selects all pods.
+
+                            If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                            the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                            Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
+                    type: array
                   blockfrost:
                     description: Blockfrost is the listener port; zero disables it.
                     format: int32
@@ -1003,7 +1144,7 @@ spec:
                       IngressFrom grants access to enabled API ports using standard NetworkPolicy
                       peers. When empty, only clients labelled dingo.blinklabs.io/api=allowed
                       are admitted; cross-namespace clients must label their namespace too.
-                      This does not grant node-to-client, metrics, or relay access.
+                      This does not grant Bark, node-to-client, metrics, or relay access.
                     items:
                       description: |-
                         NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
@@ -1139,6 +1280,15 @@ spec:
                     type: array
                   kupo:
                     description: Kupo is the listener port; zero disables it.
+                    format: int32
+                    maximum: 65535
+                    minimum: 0
+                    type: integer
+                  mcp:
+                    description: |-
+                      MCP is the Model Context Protocol listener port; zero disables it.
+                      Requires a Dingo image of v0.92.4 or later. The operator binds it on
+                      all interfaces, where Dingo's own default is loopback.
                     format: int32
                     maximum: 65535
                     minimum: 0
@@ -1558,6 +1708,178 @@ spec:
                 format: int64
                 minimum: 0
                 type: integer
+              env:
+                description: |-
+                  Env adds container environment variables read from Secrets,
+                  ConfigMaps or the downward API, for values that should not sit in the
+                  DingoNode in plain text: object store keys, database logins, API
+                  tokens. Every entry must set exactly one valueFrom source; plain values
+                  belong in environment. A name the operator sets or reads is refused,
+                  because it cannot see a referenced value: anything under CARDANO_
+                  (Dingo reads every setting there too), the managed ports, storage mode,
+                  run mode, API ports, hosts and TLS settings, pool and signing agent
+                  keys, and history expiry, among others. The error names the variable.
+                  A name also in environment is refused. A Blockfrost auth token given
+                  here counts as set. Kubernetes reads the values when the pod starts, so
+                  a changed Secret takes effect on the next restart. The Mithril
+                  bootstrap does not receive these.
+                items:
+                  description: EnvVar represents an environment variable present in
+                    a Container.
+                  properties:
+                    name:
+                      description: |-
+                        Name of the environment variable.
+                        May consist of any printable ASCII characters except '='.
+                      type: string
+                    value:
+                      description: |-
+                        Variable references $(VAR_NAME) are expanded
+                        using the previously defined environment variables in the container and
+                        any service environment variables. If a variable cannot be resolved,
+                        the reference in the input string will be unchanged. Double $$ are reduced
+                        to a single $, which allows for escaping the $(VAR_NAME) syntax: i.e.
+                        "$$(VAR_NAME)" will produce the string literal "$(VAR_NAME)".
+                        Escaped references will never be expanded, regardless of whether the variable
+                        exists or not.
+                        Defaults to "".
+                      type: string
+                    valueFrom:
+                      description: Source for the environment variable's value. Cannot
+                        be used if value is not empty.
+                      properties:
+                        configMapKeyRef:
+                          description: Selects a key of a ConfigMap.
+                          properties:
+                            key:
+                              description: |-
+                                The key to select from the ConfigMap's Data field.
+                                Keys in the BinaryData field are not currently propagated to container env vars.
+                              type: string
+                            name:
+                              default: ""
+                              description: |-
+                                Name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            optional:
+                              description: Specify whether the ConfigMap or its key
+                                must be defined
+                              type: boolean
+                          required:
+                          - key
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        fieldRef:
+                          description: |-
+                            Selects a field of the pod: supports metadata.name, metadata.namespace, `metadata.labels['<KEY>']`, `metadata.annotations['<KEY>']`,
+                            spec.nodeName, spec.serviceAccountName, status.hostIP, status.podIP, status.podIPs.
+                          properties:
+                            apiVersion:
+                              description: Version of the schema the FieldPath is
+                                written in terms of, defaults to "v1".
+                              type: string
+                            fieldPath:
+                              description: Path of the field to select in the specified
+                                API version.
+                              type: string
+                          required:
+                          - fieldPath
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        fileKeyRef:
+                          description: |-
+                            FileKeyRef selects a key of the env file.
+                            Requires the EnvFiles feature gate to be enabled.
+                          properties:
+                            key:
+                              description: |-
+                                The key within the env file. An invalid key will prevent the pod from starting.
+                                The keys defined within a source may consist of any printable ASCII characters except '='.
+                                During Alpha stage of the EnvFiles feature gate, the key size is limited to 128 characters.
+                              type: string
+                            optional:
+                              default: false
+                              description: |-
+                                Specify whether the file or its key must be defined. If the file or key
+                                does not exist, then the env var is not published.
+                                If optional is set to true and the specified key does not exist,
+                                the environment variable will not be set in the Pod's containers.
+
+                                If optional is set to false and the specified key does not exist,
+                                an error will be returned during Pod creation.
+                              type: boolean
+                            path:
+                              description: |-
+                                The path within the volume from which to select the file.
+                                Must be relative and may not contain the '..' path or start with '..'.
+                              type: string
+                            volumeName:
+                              description: The name of the volume mount containing
+                                the env file.
+                              type: string
+                          required:
+                          - key
+                          - path
+                          - volumeName
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        resourceFieldRef:
+                          description: |-
+                            Selects a resource of the container: only resources limits and requests
+                            (limits.cpu, limits.memory, limits.ephemeral-storage, requests.cpu, requests.memory and requests.ephemeral-storage) are currently supported.
+                          properties:
+                            containerName:
+                              description: 'Container name: required for volumes,
+                                optional for env vars'
+                              type: string
+                            divisor:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              description: Specifies the output format of the exposed
+                                resources, defaults to "1"
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            resource:
+                              description: 'Required: resource to select'
+                              type: string
+                          required:
+                          - resource
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        secretKeyRef:
+                          description: Selects a key of a secret in the pod's namespace
+                          properties:
+                            key:
+                              description: The key of the secret to select from.  Must
+                                be a valid secret key.
+                              type: string
+                            name:
+                              default: ""
+                              description: |-
+                                Name of the referent.
+                                This field is effectively required, but due to backwards compatibility is
+                                allowed to be empty. Instances of this type with an empty value here are
+                                almost certainly wrong.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            optional:
+                              description: Specify whether the Secret or its key must
+                                be defined
+                              type: boolean
+                          required:
+                          - key
+                          type: object
+                          x-kubernetes-map-type: atomic
+                      type: object
+                  required:
+                  - name
+                  type: object
+                type: array
               environment:
                 additionalProperties:
                   type: string
@@ -1571,6 +1893,43 @@ spec:
                   relayService.hostPort (the container's host port) or relayService.nodePort
                   on a NodePort or LoadBalancer Service.
                 type: object
+              historyExpiry:
+                description: |-
+                  HistoryExpiry runs Dingo's local history expiry, which replaces the
+                  bodies of blocks older than the ledger's stability window with an expiry
+                  marker. The node keeps its ledger state, block indexes, metadata, the
+                  outputs that are still unspent and the blocks inside the window, so it
+                  validates, follows the chain and forges as before. It can no longer serve
+                  the expired blocks: a peer that fetches them is answered with NoBlocks,
+                  so a public relay with history expiry does not help peers that sync from
+                  far behind the tip.
+
+                  Requires a Dingo image of v0.95.0 or later. The operator sets it on the
+                  Mithril bootstrap as well as the node. spec.environment may restate
+                  DINGO_HISTORY_EXPIRY_* only with values that match this field.
+
+                  Dingo refuses history expiry on a volume whose block bodies already moved
+                  into immutable chunk files, which a node without expiry does as it runs,
+                  so enabling it on a node with existing data needs mithril.forceResync in
+                  the same change, with Mithril enabled. Dingo also records the setting on the volume: setting
+                  enabled back to false leaves expiry running, because Dingo keeps the
+                  recorded value, and only a resync turns it off. persistence.size must
+                  still cover the Mithril bootstrap peak.
+                properties:
+                  enabled:
+                    description: Enabled turns history expiry on.
+                    type: boolean
+                  frequency:
+                    description: |-
+                      Frequency is how often Dingo scans for blocks to expire. Dingo's default
+                      (one hour) applies when unset.
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: frequency requires enabled=true
+                  rule: '!has(self.frequency) || (has(self.enabled) && self.enabled)'
+                - message: frequency must be positive
+                  rule: '!has(self.frequency) || duration(self.frequency) > duration(''0s'')'
               image:
                 description: ImageSpec configures the Dingo container image.
                 properties:
@@ -2297,13 +2656,15 @@ spec:
               replicas:
                 default: 1
                 description: |-
-                  Replicas is the number of pods. A block producer honours it only when it
-                  signs through spec.blockProducer.signingAgent, where every pod forges and
-                  the agent's one-header-per-slot guard admits the first. That guard needs
-                  a Bursa KES agent of v0.23.0 or later, and every pod must reach one
-                  guard. A block producer that holds its KES key in a Secret runs one pod,
-                  and a larger value is refused. A producer scales above its running pod
-                  count only once none of its pods signs with a local KES key.
+                  Replicas is the number of pods. Zero stops every role for maintenance;
+                  wait for its pods to terminate before accessing its data offline.
+                  A block producer may run several pods only when it signs through
+                  spec.blockProducer.signingAgent, where every pod forges and the agent's
+                  one-header-per-slot guard admits the first. That guard needs a Bursa KES
+                  agent of v0.23.0 or later, and every pod must reach one guard. A producer
+                  holding its KES key in a Secret permits at most one pod; larger values
+                  are refused. A producer scales above its running pod count only once
+                  none of its pods signs with a local KES key.
                 format: int32
                 minimum: 0
                 type: integer
@@ -2388,7 +2749,8 @@ spec:
                 default: core
                 description: |-
                   StorageMode selects how much data Dingo persists. "core" is sufficient for
-                  relays and block producers; "api" is only needed to serve Blockfrost/UTxORPC.
+                  relays, block producers, UTxO RPC and Bark; "api" is needed to serve
+                  Blockfrost, Kupo, Mesh or Midnight.
                 enum:
                 - core
                 - api
