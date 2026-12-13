@@ -1,8 +1,8 @@
 apiVersion: v2
 name: dolos
 description: Dolos server
-version: 0.7.4
-appVersion: "1.6.5"
+version: 0.7.5
+appVersion: "1.6.6"
 
 sources:
   - https://github.com/txpipe/dolos
