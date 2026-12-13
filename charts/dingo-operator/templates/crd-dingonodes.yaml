@@ -1288,7 +1288,9 @@ spec:
                     description: |-
                       MCP is the Model Context Protocol listener port; zero disables it.
                       Requires a Dingo image of v0.92.4 or later. The operator binds it on
-                      all interfaces, where Dingo's own default is loopback.
+                      all interfaces, where Dingo's own default is loopback. It runs in
+                      either storage mode and admits the same peers as the other API ports,
+                      set by ingressFrom.
                     format: int32
                     maximum: 65535
                     minimum: 0
@@ -2749,7 +2751,7 @@ spec:
                 default: core
                 description: |-
                   StorageMode selects how much data Dingo persists. "core" is sufficient for
-                  relays, block producers, UTxO RPC and Bark; "api" is needed to serve
+                  relays, block producers, UTxO RPC, MCP and Bark; "api" is needed to serve
                   Blockfrost, Kupo, Mesh or Midnight.
                 enum:
                 - core
