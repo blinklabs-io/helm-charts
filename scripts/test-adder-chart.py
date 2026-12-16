@@ -37,6 +37,11 @@ class AdderChartTests(unittest.TestCase):
         self.assertEqual(container["image"], f'{image["repository"]}:{image["tag"]}')
         self.assertEqual(len(pod["volumes"]), 1)
 
+    def test_upgrade_without_service_flag(self):
+        # Null removes the new default, as when Helm reuses the old values.
+        objects, _, _ = self.deployment("--set", "service.enabled=null")
+        self.assertIn("Service", objects)
+
     def test_worker(self):
         fixture = CHART / "ci/worker-values.yaml"
         values = yaml.safe_load(fixture.read_text())
