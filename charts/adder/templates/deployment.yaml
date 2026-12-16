@@ -31,8 +31,22 @@ spec:
       serviceAccountName: {{ include "adder.serviceAccountName" . }}
       containers:
         - name: adder
+          {{- with .Values.command }}
+          command: {{ toJson . }}
+          {{- else }}
           command: ["adder", "--config", "/adder/config.yaml"]
+          {{- end }}
+          {{- with .Values.args }}
+          args: {{ toJson . }}
+          {{- end }}
+          {{- if .Values.image.digest }}
+          {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .Values.image.digest) }}
+          {{- fail "image.digest must be sha256: followed by 64 lowercase hex characters" }}
+          {{- end }}
+          image: {{ printf "%s@%s" .Values.image.repository .Values.image.digest | quote }}
+          {{- else }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- end }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
           {{- range $key, $value := .Values.environment }}
@@ -40,6 +54,13 @@ spec:
           - name: {{ $key }}
             value: "{{ $value }}"
           {{- end }}
+          {{- end }}
+          {{- with .Values.extraEnv }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
             - name: webhook
@@ -51,6 +72,9 @@ spec:
           volumeMounts:
             - name: config-volume
               mountPath: /adder
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config-volume
           configMap:
@@ -58,6 +82,9 @@ spec:
             items:
               - key: config
                 path: config.yaml
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       affinity:
         {{- toYaml .Values.affinity | nindent 8 }}
       nodeSelector:

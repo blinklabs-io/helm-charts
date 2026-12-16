@@ -1,7 +1,7 @@
 apiVersion: v2
 name: adder
 description: "A Helm chart for deploying Adder"
-version: 0.1.10
+version: 0.1.11
 appVersion: "0.47.0"
 
 sources:

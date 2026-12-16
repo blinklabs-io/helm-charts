@@ -1,0 +1,26 @@
+---
+args:
+  - --cloud-api-origin=https://worker.example.org
+environment:
+  SSL_CERT_FILE: /etc/adder-ca/ca.crt
+extraEnv:
+  - name: ADDER_CLOUD_WORKER_TOKEN
+    valueFrom:
+      secretKeyRef:
+        key: token
+        name: worker-enrollment
+extraVolumeMounts:
+  - mountPath: /etc/adder-ca
+    name: trust
+    readOnly: true
+extraVolumes:
+  - configMap:
+      name: worker-ca
+    name: trust
+resources:
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 100m
+service:
+  enabled: false
