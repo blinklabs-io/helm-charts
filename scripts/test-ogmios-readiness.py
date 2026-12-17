@@ -420,6 +420,32 @@ class ChartTests(unittest.TestCase):
             svc = next(o for o in objects if o["kind"] == "Service")
             self.assertEqual(svc["spec"]["selector"], dep["spec"]["selector"]["matchLabels"])
 
+    def test_service_affinity(self):
+        for affinity, timeout in (("ClientIP", None), ("None", None), ("ClientIP", 120), ("None", 120)):
+            with self.subTest(affinity=affinity, timeout=timeout):
+                args = ["--set", "service.enabled=true", "--set", "service.sessionAffinity=" + affinity]
+                if timeout is not None:
+                    args += ["--set", "service.sessionAffinityConfig.clientIP.timeoutSeconds=" + str(timeout)]
+                objects = self.render(*args)
+                svc = next(o for o in objects if o["kind"] == "Service")
+                self.assertEqual(svc["spec"]["sessionAffinity"], affinity)
+                self.assertEqual(svc["spec"]["selector"], self.deployment(objects)["spec"]["selector"]["matchLabels"])
+                if affinity == "ClientIP" and timeout is not None:
+                    self.assertEqual(svc["spec"]["sessionAffinityConfig"], {"clientIP": {"timeoutSeconds": timeout}})
+                else:
+                    self.assertNotIn("sessionAffinityConfig", svc["spec"])
+        default_service = next(o for o in self.render("--set", "service.enabled=true") if o["kind"] == "Service")
+        self.assertEqual(default_service["spec"]["sessionAffinity"], "ClientIP")
+        self.assertFalse(any(o["kind"] == "Service" for o in self.render()))
+
+    def test_invalid_service_affinity(self):
+        for value in ("service.sessionAffinity=invalid", "service.sessionAffinityConfig.clientIP.timeoutSeconds=0",
+                      "service.sessionAffinityConfig.clientIP.timeoutSeconds=86401",
+                      "service.sessionAffinityConfig.clientIp.timeoutSeconds=120",
+                      "service.sessionAffinityConfig.clientIP.timeoutSecond=120"):
+            with self.subTest(value=value):
+                self.render("--set", "service.enabled=true", "--set", value, ok=False)
+
     def test_invalid_values(self):
         self.render("--set", "availability.enabled=true", ok=False)
         for value in ("availability.maxSlotLag=-1", "availability.port=1337",

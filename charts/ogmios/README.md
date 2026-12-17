@@ -3,6 +3,29 @@
 Runs Ogmios with a socat sidecar forwarding a remote Cardano node socket.
 The chart supports Ogmios v6 and v7 images.
 
+## Service connection affinity
+
+The Service retains client-IP affinity by default for compatibility. Set
+`service.sessionAffinity: None` when independent client connections should
+select among ready replicas, especially when connections arrive through a
+proxy: upstream connections from many clients share the proxy's pod IP.
+A WebSocket already stays on the same backend for its lifetime. Reconnecting
+starts a new session and does not require returning to the same pod.
+Disabling affinity does not migrate open sessions or guarantee equal numbers
+of active connections.
+
+```yaml
+service:
+  enabled: true
+  sessionAffinity: None
+```
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `service.sessionAffinity` | `ClientIP` | `None` selects a backend per new connection; `ClientIP` enables IP affinity. |
+| `service.sessionAffinityConfig` | `{}` | Optional Kubernetes affinity configuration, emitted only for `ClientIP`. |
+| `service.sessionAffinityConfig.clientIP.timeoutSeconds` | Kubernetes default: 10800 | Optional integer timeout from 1 to 86400 seconds. |
+
 ## Readiness and rolling upgrades
 
 The default HTTP probe accepts HTTP 202 as successful. Enable `availability`

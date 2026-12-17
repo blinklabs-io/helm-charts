@@ -103,6 +103,10 @@ service:
       protocol: TCP
       targetPort: 1337
   type: ClusterIP
+  # Set to None for per-connection balancing behind a shared proxy IP.
+  sessionAffinity: ClientIP
+  # Rendered only for ClientIP affinity; empty uses the Kubernetes timeout.
+  sessionAffinityConfig: {}
 
 serviceAccountName: ""
 
