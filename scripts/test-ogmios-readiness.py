@@ -440,7 +440,9 @@ class ChartTests(unittest.TestCase):
 
     def test_invalid_service_affinity(self):
         for value in ("service.sessionAffinity=invalid", "service.sessionAffinityConfig.clientIP.timeoutSeconds=0",
-                      "service.sessionAffinityConfig.clientIP.timeoutSeconds=86401"):
+                      "service.sessionAffinityConfig.clientIP.timeoutSeconds=86401",
+                      "service.sessionAffinityConfig.clientIp.timeoutSeconds=120",
+                      "service.sessionAffinityConfig.clientIP.timeoutSecond=120"):
             with self.subTest(value=value):
                 self.render("--set", "service.enabled=true", "--set", value, ok=False)
 
