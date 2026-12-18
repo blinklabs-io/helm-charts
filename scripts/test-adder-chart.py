@@ -34,6 +34,8 @@ class AdderChartTests(unittest.TestCase):
         self.assertNotIn("args", container)
         self.assertNotIn("resources", container)
         image = yaml.safe_load((CHART / "values.yaml").read_text())["image"]
+        version = yaml.safe_load((CHART / "Chart.yaml").read_text())["appVersion"]
+        self.assertEqual(image["tag"], version)
         self.assertEqual(container["image"], f'{image["repository"]}:{image["tag"]}')
         self.assertEqual(len(pod["volumes"]), 1)
 

@@ -8,7 +8,7 @@ image:
   # An optional sha256 digest takes precedence over the tag.
   digest: ""
   repository: "ghcr.io/blinklabs-io/adder"
-  tag: "0.47.0"
+  tag: "0.48.1"
   pullPolicy: IfNotPresent
 
 annotations: {}
