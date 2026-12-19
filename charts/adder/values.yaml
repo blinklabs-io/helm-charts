@@ -5,15 +5,30 @@ updateStrategy:
   type: RollingUpdate
 
 image:
+  # An optional sha256 digest takes precedence over the tag.
+  digest: ""
   repository: "ghcr.io/blinklabs-io/adder"
-  tag: "0.47.0"
+  tag: "0.48.1"
   pullPolicy: IfNotPresent
 
 annotations: {}
 podAnnotations: {}
 
+# An empty command keeps adder --config /adder/config.yaml.
+# Kubernetes passes args after the command.
+args: []
+command: []
+
 environment:
   # GIN_MODE: release
+
+# Append Kubernetes EnvVar entries, including valueFrom.secretKeyRef.
+# Use names distinct from those in environment.
+extraEnv: []
+# Pair mounts with volumes by name. Leave /adder for the chart config.
+extraVolumeMounts: []
+extraVolumes: []
+resources: {}
 
 affinity: {}
 nodeSelector: {}
@@ -24,6 +39,8 @@ tolerations:
   effect: NoSchedule
 
 service:
+  # Set false for workers that only make outbound connections.
+  enabled: true
   type: ClusterIP
   webhook: 3000
   api: 8080

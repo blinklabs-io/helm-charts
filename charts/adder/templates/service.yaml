@@ -1,3 +1,4 @@
+{{- if ne .Values.service.enabled false }}
 ---
 apiVersion: v1
 kind: Service
@@ -18,3 +19,4 @@ spec:
       name: api
   selector:
     {{- include "adder.selectorLabels" . | nindent 4 }}
+{{- end }}
