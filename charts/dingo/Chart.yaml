@@ -2,8 +2,8 @@
 apiVersion: v2
 name: dingo
 description: "A Helm chart for deploying Dingo, the Go Cardano blockchain node"
-version: 0.5.9
-appVersion: "0.99.0"
+version: 0.5.10
+appVersion: "0.100.0"
 
 sources:
   - https://github.com/blinklabs-io/dingo
