@@ -1,8 +1,8 @@
 apiVersion: v2
 name: adder
 description: "A Helm chart for deploying Adder"
-version: 0.1.11
-appVersion: "0.48.1"
+version: 0.1.12
+appVersion: "0.49.0"
 
 sources:
   - https://github.com/blinklabs-io/adder
