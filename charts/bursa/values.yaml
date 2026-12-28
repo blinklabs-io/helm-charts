@@ -11,7 +11,7 @@ updateStrategy:
 
 image:
   repository: ghcr.io/blinklabs-io/bursa
-  tag: "0.33.0"
+  tag: "0.33.1"
   pullPolicy: IfNotPresent
 
 environment:
@@ -262,9 +262,12 @@ kesAgent:
   # One release can serve several pools: list a profile per pool. From bursa
   # 0.24.0, each remote session selects one profile when it is admitted and
   # signs only for that profile. This chart requires Bursa 0.26.0 or newer:
-  # remote clients need verified TLS and a public-key pin in the profile's
-  # sign_client_spki_sha256 or control_client_spki_sha256 list. A control pin
-  # grants no signing authority. Profiles without either list remain local.
+  # remote clients need verified TLS and an entry in one of the profile's role
+  # lists: a public-key pin in sign_client_spki_sha256 or
+  # control_client_spki_sha256, or, from Bursa 0.33.0, a certificate
+  # CommonName in sign_client_common_names or control_client_common_names. A
+  # control entry grants no signing authority. Profiles without any list
+  # remain local.
   config: {}
     # kes_agent:
     #   attestation_provider: none
@@ -278,22 +281,43 @@ kesAgent:
     #       system_start: "2022-10-25T00:00:00Z"
     #       slots_per_kes_period: 129600
     #       sign_client_spki_sha256: ["<producer client SPKI SHA-256, 64 hex characters>"]
+    #       # or, keeping access when a client renews its key:
+    #       # sign_client_common_names: ["producer-a"]
+    #       # control_client_common_names: ["kes-rotator"]
   # The agent reads its TLS key and age identity as secret key files: it
   # refuses a symlink, which is how a Secret volume presents each key, and
   # any group or other access, which a Secret volume under the pod's fsGroup
   # grants. An init container running copyImage therefore copies them, with
   # the certificate so the pair stays matched, to a memory emptyDir with mode
-  # 0400. The copies and the config checksum do not follow a Secret update:
-  # restart the Deployment after rotating the TLS or age Secret.
+  # 0400. tls.reloadSidecar, which runs the same image, keeps the TLS copies
+  # current. The age identity is copied once: restart the Deployment after
+  # rotating the age Secret.
   copyImage: busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
   tls:
     # Required kubernetes.io/tls Secret with the listener certificate
     # (tls.crt, tls.key). Plaintext cannot admit remote sessions, including
     # behind a proxy that does not pass the verified client TLS connection.
     secretName: ""
-    # Required Secret holding the CA (ca.crt) that issues remote client
-    # certificates. Each client must also be pinned in its profile's role list.
+    # CA that issues remote client certificates: exactly one of a Secret
+    # (key ca.crt) or a ConfigMap, such as a trust-manager Bundle target. Each
+    # client must also be listed in its profile's role list, by public key or
+    # CommonName. Bursa 0.33.0 and newer load an updated CA without a restart.
     clientCASecretName: ""
+    clientCAConfigMapName: ""
+    clientCAConfigMapKey: ca.crt
+    # Container that compares the TLS Secret with the agent's copy every 30s
+    # and replaces the copy when the Secret changes. Bursa 0.33.0 and newer
+    # serve it from the next handshake; older versions need a restart.
+    # A renewal that changes the private key breaks peers that pin the
+    # agent's public key: see "TLS renewal" in the README.
+    reloadSidecar:
+      enabled: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 8Mi
+        limits:
+          memory: 32Mi
   ageIdentity:
     # Secret holding this release's age identity, which unseals the shared
     # KES key (store.age_recipients must list its recipient).

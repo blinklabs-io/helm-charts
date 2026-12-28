@@ -1,8 +1,8 @@
 apiVersion: v2
 name: bursa
 description: "A Helm chart for deploying Bursa"
-version: 0.0.24
-appVersion: "0.33.0"
+version: 0.0.25
+appVersion: "0.33.1"
 
 sources:
   - https://github.com/blinklabs-io/bursa

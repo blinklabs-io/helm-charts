@@ -1,0 +1,27 @@
+# kes-agent mode with clients named by CommonName and a ConfigMap client CA.
+mode: kes-agent
+replicaCount: 2
+kesAgent:
+  config:
+    kes_agent:
+      attestation_provider: none
+      store:
+        type: postgres
+        dsn_env: KESAGENT_PG_DSN
+      profiles:
+        - name: preview-pool
+          cold_vkey_hex: "0000000000000000000000000000000000000000000000000000000000000000"
+          system_start: "2022-10-25T00:00:00Z"
+          slots_per_kes_period: 129600
+          sign_client_common_names: ["producer-a"]
+          control_client_common_names: ["kes-rotator"]
+  tls:
+    secretName: bursa-kes-agent-tls
+    clientCAConfigMapName: bursa-kes-agent-client-ca
+    clientCAConfigMapKey: bundle.pem
+  extraEnv:
+    - name: KESAGENT_PG_DSN
+      valueFrom:
+        secretKeyRef:
+          name: bursa-kes-agent-store
+          key: dsn
