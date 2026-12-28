@@ -206,46 +206,69 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- if not .Values.kesAgent.tls.secretName -}}
 {{- fail "mode kes-agent needs kesAgent.tls.secretName for verified mutual TLS" -}}
 {{- end -}}
-{{- if not .Values.kesAgent.tls.clientCASecretName -}}
-{{- fail "mode kes-agent needs kesAgent.tls.clientCASecretName to verify remote client certificates" -}}
+{{- if and .Values.kesAgent.tls.clientCASecretName .Values.kesAgent.tls.clientCAConfigMapName -}}
+{{- fail "kesAgent.tls.clientCASecretName and kesAgent.tls.clientCAConfigMapName are mutually exclusive" -}}
+{{- end -}}
+{{- if not (or .Values.kesAgent.tls.clientCASecretName .Values.kesAgent.tls.clientCAConfigMapName) -}}
+{{- fail "mode kes-agent needs kesAgent.tls.clientCASecretName or kesAgent.tls.clientCAConfigMapName to verify remote client certificates" -}}
+{{- end -}}
+{{- if and .Values.kesAgent.tls.clientCAConfigMapName (not .Values.kesAgent.tls.clientCAConfigMapKey) -}}
+{{- fail "kesAgent.tls.clientCAConfigMapKey is required with kesAgent.tls.clientCAConfigMapName" -}}
 {{- end -}}
 {{- /* Profiles may be control-only or unserved. The listener needs one
      authorized role somewhere; otherwise every remote session is refused.
      For the single-profile form, envconfig prefers the prefixed variable.
-     A valueFrom list is unknown here and may contain valid client pins. */ -}}
+     A valueFrom list is unknown here and may contain valid clients. */ -}}
 {{- $hasClients := false -}}
+{{- $usesNames := false -}}
 {{- $profiles := default list $k.profiles -}}
 {{- if $profiles -}}
 {{- range $profiles -}}
 {{- if or .sign_client_spki_sha256 .control_client_spki_sha256 -}}
 {{- $hasClients = true -}}
 {{- end -}}
+{{- if or .sign_client_common_names .control_client_common_names -}}
+{{- $hasClients = true -}}
+{{- $usesNames = true -}}
+{{- end -}}
 {{- end -}}
 {{- else -}}
-{{- $pinEnv := dict -}}
-{{- $names := list "KESAGENT_SIGN_CLIENT_SPKI_SHA256" "BURSA_KESAGENT_KESAGENT_SIGN_CLIENT_SPKI_SHA256" "KESAGENT_CONTROL_CLIENT_SPKI_SHA256" "BURSA_KESAGENT_KESAGENT_CONTROL_CLIENT_SPKI_SHA256" -}}
+{{- $fields := list "sign_client_spki_sha256" "control_client_spki_sha256" "sign_client_common_names" "control_client_common_names" -}}
+{{- $clientEnv := dict -}}
+{{- $names := list -}}
+{{- range $fields -}}
+{{- $names = concat $names (list (printf "KESAGENT_%s" (upper .)) (printf "BURSA_KESAGENT_KESAGENT_%s" (upper .))) -}}
+{{- end -}}
 {{- range $name, $value := .Values.environment -}}
 {{- if and $value (has $name $names) -}}
-{{- $_ := set $pinEnv $name (ne (trimAll " ," (toString $value)) "") -}}
+{{- $_ := set $clientEnv $name (ne (trimAll " ," (toString $value)) "") -}}
 {{- end -}}
 {{- end -}}
 {{- range .Values.kesAgent.extraEnv -}}
 {{- if has (toString .name) $names -}}
-{{- $_ := set $pinEnv (toString .name) (or (not (empty .valueFrom)) (ne (trimAll " ," (toString (default "" .value))) "")) -}}
+{{- $_ := set $clientEnv (toString .name) (or (not (empty .valueFrom)) (ne (trimAll " ," (toString (default "" .value))) "")) -}}
 {{- end -}}
 {{- end -}}
-{{- range $role := list "sign" "control" -}}
-{{- $present := not (empty (get $k (printf "%s_client_spki_sha256" $role))) -}}
-{{- range $name := list (printf "KESAGENT_%s_CLIENT_SPKI_SHA256" (upper $role)) (printf "BURSA_KESAGENT_KESAGENT_%s_CLIENT_SPKI_SHA256" (upper $role)) -}}
-{{- if hasKey $pinEnv $name -}}
-{{- $present = get $pinEnv $name -}}
+{{- range $field := $fields -}}
+{{- $present := not (empty (get $k $field)) -}}
+{{- range $name := list (printf "KESAGENT_%s" (upper $field)) (printf "BURSA_KESAGENT_KESAGENT_%s" (upper $field)) -}}
+{{- if hasKey $clientEnv $name -}}
+{{- $present = get $clientEnv $name -}}
 {{- end -}}
 {{- end -}}
-{{- if $present -}}{{- $hasClients = true -}}{{- end -}}
+{{- if $present -}}
+{{- $hasClients = true -}}
+{{- if hasSuffix "_common_names" $field -}}{{- $usesNames = true -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if not $hasClients -}}
-{{- fail "mode kes-agent needs sign_client_spki_sha256 or control_client_spki_sha256 authorization for at least one profile; otherwise every remote session is refused" -}}
+{{- fail "mode kes-agent needs sign_client_spki_sha256, control_client_spki_sha256, sign_client_common_names or control_client_common_names authorization for at least one profile; otherwise every remote session is refused" -}}
+{{- end -}}
+{{- if and $usesNames (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" $tag) -}}
+{{- if semverCompare "<0.33.0-0" $tag -}}
+{{- fail (printf "sign_client_common_names and control_client_common_names need bursa 0.33.0 or newer; image.tag is %q" $tag) -}}
+{{- end -}}
 {{- end -}}
 {{- /* The config file is a ConfigMap, so a credential from a reused
      application config must not reach it. */ -}}
@@ -416,7 +439,7 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- $_ := set $k "attested_tls_cert_file" "/run/bursa/kes-agent-secrets/tls.crt" -}}
 {{- $_ := set $k "attested_tls_key_file" "/run/bursa/kes-agent-secrets/tls.key" -}}
 {{- end -}}
-{{- if .Values.kesAgent.tls.clientCASecretName -}}
+{{- if or .Values.kesAgent.tls.clientCASecretName .Values.kesAgent.tls.clientCAConfigMapName -}}
 {{- $_ := set $k "attested_client_ca_file" "/etc/bursa/kes-agent/client-ca/ca.crt" -}}
 {{- end -}}
 {{- if .Values.kesAgent.ageIdentity.secretName -}}

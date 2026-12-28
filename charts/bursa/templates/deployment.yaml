@@ -234,7 +234,7 @@ spec:
             readOnly: true
           - name: kes-agent-run
             mountPath: /run/bursa/kes-agent
-          {{- if .Values.kesAgent.tls.clientCASecretName }}
+          {{- if or .Values.kesAgent.tls.clientCASecretName .Values.kesAgent.tls.clientCAConfigMapName }}
           - name: kes-agent-client-ca
             mountPath: /etc/bursa/kes-agent/client-ca
             readOnly: true
@@ -259,6 +259,57 @@ spec:
         {{- if .Values.resources }}
         resources: {{- toYaml .Values.resources | nindent 12 }}
         {{- end }}
+      {{- $kaReload := default dict .Values.kesAgent.tls.reloadSidecar }}
+      {{- $kaReloadEnabled := ternary (index $kaReload "enabled") true (hasKey $kaReload "enabled") }}
+      {{- if and $kaTLS $kaReloadEnabled }}
+      - name: kes-agent-tls-reload
+        image: {{ .Values.kesAgent.copyImage }}
+        command:
+          - sh
+          - -c
+          - |
+            # PID 1 ignores SIGTERM without a handler, which would hold every
+            # rollout for the whole termination grace period.
+            trap 'exit 0' TERM INT
+            umask 077
+            digest() { cat "$1" "$2" | sha256sum; }
+            sync_tls() {
+              rm -f /out/tls.crt.tmp /out/tls.key.tmp
+              install -m 0400 /in/tls/tls.crt /out/tls.crt.tmp &&
+              install -m 0400 /in/tls/tls.key /out/tls.key.tmp || return 1
+              # The kubelet can swap the Secret between the two copies.
+              [ "$(digest /out/tls.crt.tmp /out/tls.key.tmp)" = "$(digest /in/tls/tls.crt /in/tls/tls.key)" ] || return 1
+              mv -f /out/tls.crt.tmp /out/tls.crt &&
+              mv -f /out/tls.key.tmp /out/tls.key
+            }
+            # Comparing with the served copy, not a remembered digest, also
+            # catches a renewal made before this container started.
+            while true; do
+              if [ "$(digest /in/tls/tls.crt /in/tls/tls.key)" != "$(digest /out/tls.crt /out/tls.key)" ]; then
+                if sync_tls; then
+                  echo "TLS certificate and key updated"
+                else
+                  echo "TLS certificate and key not updated; retrying" >&2
+                fi
+              fi
+              sleep 30 &
+              wait $!
+            done
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        {{- with .Values.kesAgent.tls.reloadSidecar.resources }}
+        resources: {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+          - name: kes-agent-tls
+            mountPath: /in/tls
+            readOnly: true
+          - name: kes-agent-secrets
+            mountPath: /out
+      {{- end }}
       {{- if eq .Values.mode "signer" }}
       volumes:
         - name: signer-config
@@ -317,6 +368,13 @@ spec:
             secretName: {{ .Values.kesAgent.tls.clientCASecretName }}
             items:
               - key: ca.crt
+                path: ca.crt
+        {{- else if .Values.kesAgent.tls.clientCAConfigMapName }}
+        - name: kes-agent-client-ca
+          configMap:
+            name: {{ .Values.kesAgent.tls.clientCAConfigMapName | quote }}
+            items:
+              - key: {{ .Values.kesAgent.tls.clientCAConfigMapKey | quote }}
                 path: ca.crt
         {{- end }}
         {{- if .Values.kesAgent.ageIdentity.secretName }}

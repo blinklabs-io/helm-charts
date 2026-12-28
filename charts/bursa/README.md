@@ -203,11 +203,12 @@ egress to the watermark database, custody backends and DNS.
 ## KES agent client authorization
 
 `mode: kes-agent` requires Bursa 0.26.0 or newer. Remote signing and control
-sessions need a verified client TLS certificate whose public key is pinned in
-the selected profile's role list. Set both `kesAgent.tls.secretName` (the
-listener's `tls.crt` and `tls.key`) and `kesAgent.tls.clientCASecretName` (the
-client issuer's `ca.crt`). Plaintext or TLS without client verification cannot
-admit remote sessions.
+sessions need a verified client TLS certificate that the selected profile's
+role list names, by public key or by CommonName. Set `kesAgent.tls.secretName`
+(the listener's `tls.crt` and `tls.key`) and the client issuer's CA: either
+`kesAgent.tls.clientCASecretName` (a Secret with `ca.crt`) or
+`kesAgent.tls.clientCAConfigMapName`, not both. Plaintext or TLS without client
+verification cannot admit remote sessions.
 
 Configure each producer's public-key fingerprint in its profile:
 
@@ -243,13 +244,77 @@ keys. Control permission grants no signing permission. A profile can be
 control-only or have no remote clients; the chart requires at least one
 authorized role across all profiles.
 
+### Clients named by CommonName
+
+A public-key pin changes whenever the client renews its key. With Bursa 0.33.0
+or newer, a profile can list certificate CommonNames instead, or list both; a
+match in either admits the client:
+
+```yaml
+kesAgent:
+  tls:
+    secretName: kes-agent-tls
+    clientCAConfigMapName: kes-client-ca
+  config:
+    kes_agent:
+      profiles:
+        - name: preview-pool
+          # ...
+          sign_client_common_names: ["producer-a"]
+          control_client_common_names: ["kes-rotator"]
+```
+
+The certificate subject must be exactly one CommonName with no other attribute
+(`O`, `OU` and so on); subject alternative names are not consulted, and
+matching is case-sensitive. Any certificate the client CA issues with a listed
+CommonName is admitted, so use a CA that issues only these clients'
+certificates, and keep other CAs, including public ones, out of the bundle.
+
+### Single-profile and environment forms
+
 For a single profile without `profiles`, put the role lists directly under
-`kes_agent`. The runtime also accepts `KESAGENT_SIGN_CLIENT_SPKI_SHA256` and
-`KESAGENT_CONTROL_CLIENT_SPKI_SHA256`, or the fully prefixed forms
-`BURSA_KESAGENT_KESAGENT_SIGN_CLIENT_SPKI_SHA256` and
-`BURSA_KESAGENT_KESAGENT_CONTROL_CLIENT_SPKI_SHA256`,
-from `environment` or `kesAgent.extraEnv`, including `valueFrom` references.
+`kes_agent`. The runtime also reads each list from the environment, from
+`environment` or `kesAgent.extraEnv`, including `valueFrom` references:
+`KESAGENT_SIGN_CLIENT_SPKI_SHA256`, `KESAGENT_CONTROL_CLIENT_SPKI_SHA256`,
+`KESAGENT_SIGN_CLIENT_COMMON_NAMES` and `KESAGENT_CONTROL_CLIENT_COMMON_NAMES`,
+or the same names prefixed with `BURSA_KESAGENT_`, such as
+`BURSA_KESAGENT_KESAGENT_SIGN_CLIENT_SPKI_SHA256`.
 Do not combine these global lists with `profiles`.
+
+### TLS renewal
+
+The agent refuses a TLS key that is a symlink or that its group can read, which
+is how a Secret volume presents it, so the chart copies the certificate and key
+to a memory volume with mode `0400`. The `kes-agent-tls-reload` container
+compares the Secret with that copy every 30 seconds and replaces the copy when
+the Secret changes. Bursa 0.33.0 and newer serve the new certificate from the
+next handshake, without a restart and without closing established sessions; an
+older version needs a restart. The delay is the kubelet's Secret sync time plus
+up to 30 seconds. With `kesAgent.tls.reloadSidecar.enabled: false`, restart the
+Deployment after each renewal.
+
+A renewal that also changes the private key changes the agent's public key.
+Producers that pin the agent's public key, and signer `kes_agents` grants for an
+agent that attests with its TLS key, then refuse the agent until they are
+updated. Renew on the same key (cert-manager
+`privateKey.rotationPolicy: Never`), or add the new pin before renewing.
+
+The client CA is mounted as a directory, so Bursa 0.33.0 and newer also load an
+updated Secret or ConfigMap without a restart. To replace the CA, publish a
+bundle with the old and new CA, reissue the client certificates, then remove the
+old CA. The bundle may hold only certificates.
+
+The age identity is read once: restart the Deployment after rotating its Secret.
+
+| Value | Default | Purpose |
+| --- | --- | --- |
+| `kesAgent.tls.secretName` | empty | Listener certificate Secret (`tls.crt`, `tls.key`); required |
+| `kesAgent.tls.clientCASecretName` | empty | Secret with the client CA in `ca.crt`; this or `clientCAConfigMapName` is required |
+| `kesAgent.tls.clientCAConfigMapName` | empty | ConfigMap with the client CA, such as a trust-manager Bundle target |
+| `kesAgent.tls.clientCAConfigMapKey` | `ca.crt` | Key of the CA bundle in that ConfigMap |
+| `kesAgent.tls.reloadSidecar.enabled` | `true` | Run the container that copies a renewed certificate and key to the agent |
+| `kesAgent.tls.reloadSidecar.resources` | 5m CPU, 8Mi memory; 32Mi limit | Resources of that container |
+| `kesAgent.copyImage` | pinned `busybox` | Image of the init container and the reload container |
 
 ## KES agent guard store
 

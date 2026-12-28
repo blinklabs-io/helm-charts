@@ -239,6 +239,124 @@ class BursaKesAgentClientTests(unittest.TestCase):
     def test_runtime_must_support_client_authorization(self):
         self.assertFails({"image": {"tag": "0.25.0"}}, "needs bursa 0.26.0 or newer")
 
+    def namedProfile(self, **fields):
+        return {"kesAgent": {"config": {"kes_agent": {"profiles": [
+            {"name": "named", "cold_vkey_hex": "00" * 32,
+             "system_start": "2022-10-25T00:00:00Z", **fields},
+        ]}}}}
+
+    def test_common_name_only_profiles_render(self):
+        for role in ("sign", "control"):
+            field = f"{role}_client_common_names"
+            with self.subTest(form="profiles", role=role):
+                docs = self.assertRenders(self.namedProfile(**{field: ["client-a"]}))
+                config = next(doc for doc in docs if doc["kind"] == "ConfigMap")
+                agent = yaml.safe_load(config["data"]["config.yaml"])["kes_agent"]
+                self.assertEqual(agent["profiles"][0][field], ["client-a"])
+            with self.subTest(form="single", role=role):
+                self.assertRenders(self.singleProfile(**{field: ["client-a"]}))
+            with self.subTest(form="empty", role=role):
+                self.assertFails(self.namedProfile(**{field: []}), "authorization for at least one profile")
+
+    def test_common_name_environment_roles_render(self):
+        for role in ("SIGN", "CONTROL"):
+            for prefix in ("", "BURSA_KESAGENT_"):
+                name = f"{prefix}KESAGENT_{role}_CLIENT_COMMON_NAMES"
+                with self.subTest(name=name, source="environment"):
+                    values = self.singleProfile()
+                    values["environment"] = {name: "client-a"}
+                    self.assertRenders(values)
+                with self.subTest(name=name, source="extraEnv"):
+                    values = self.singleProfile()
+                    values["kesAgent"]["extraEnv"] = [
+                        {"name": name, "valueFrom": {"configMapKeyRef": {"name": "clients", "key": "names"}}}]
+                    self.assertRenders(values)
+
+    def test_empty_environment_list_clears_only_its_own_field(self):
+        cleared = [{"name": "KESAGENT_SIGN_CLIENT_SPKI_SHA256", "value": ""}]
+        values = self.singleProfile(sign_client_common_names=["client-a"])
+        values["kesAgent"]["extraEnv"] = cleared
+        self.assertRenders(values)
+        values["kesAgent"]["extraEnv"] = [{"name": "KESAGENT_SIGN_CLIENT_COMMON_NAMES", "value": ""}]
+        self.assertFails(values, "authorization for at least one profile")
+
+    def test_common_names_need_a_supporting_runtime(self):
+        message = "need bursa 0.33.0 or newer"
+        values = self.namedProfile(sign_client_common_names=["client-a"], sign_client_spki_sha256=[self.pin])
+        self.assertFails({**values, "image": {"tag": "0.32.0"}}, message)
+        self.assertRenders({**values, "image": {"tag": "0.33.0"}})
+        values = self.singleProfile()
+        values["environment"] = {"KESAGENT_CONTROL_CLIENT_COMMON_NAMES": "client-a"}
+        self.assertFails({**values, "image": {"tag": "0.32.0"}}, message)
+        self.assertRenders({"image": {"tag": "0.32.0"}})
+
+
+class BursaKesAgentTLSTests(unittest.TestCase):
+    def pod(self, values=None, fixture="kes-agent-values.yaml"):
+        result = render(values, fixture)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+        config = next(d for d in docs if d["kind"] == "ConfigMap")
+        spec = next(d for d in docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]
+        return spec, yaml.safe_load(config["data"]["config.yaml"])["kes_agent"]
+
+    def assertFails(self, tls, message):
+        result = render({"kesAgent": {"tls": tls}}, "kes-agent-values.yaml")
+        self.assertNotEqual(result.returncode, 0, "render succeeded")
+        self.assertIn(message, result.stderr)
+
+    def clientCA(self, spec):
+        (volume,) = [v for v in spec["volumes"] if v["name"] == "kes-agent-client-ca"]
+        (mount,) = [m for m in spec["containers"][0]["volumeMounts"] if m["name"] == "kes-agent-client-ca"]
+        # A subPath mount never receives an update.
+        self.assertNotIn("subPath", mount)
+        return volume, mount
+
+    def test_client_ca_from_secret(self):
+        spec, agent = self.pod()
+        volume, mount = self.clientCA(spec)
+        self.assertEqual(volume["secret"], {"secretName": "bursa-kes-agent-client-ca",
+                                            "items": [{"key": "ca.crt", "path": "ca.crt"}]})
+        self.assertNotIn("configMap", volume)
+        self.assertEqual(agent["attested_client_ca_file"], f"{mount['mountPath']}/ca.crt")
+
+    def test_client_ca_from_config_map(self):
+        for values, key in ((None, "bundle.pem"),
+                            ({"kesAgent": {"tls": {"clientCAConfigMapKey": "ca.crt"}}}, "ca.crt")):
+            with self.subTest(key=key):
+                spec, agent = self.pod(values, "kes-agent-common-name-values.yaml")
+                volume, mount = self.clientCA(spec)
+                self.assertEqual(volume["configMap"], {"name": "bursa-kes-agent-client-ca",
+                                                       "items": [{"key": key, "path": "ca.crt"}]})
+                self.assertNotIn("secret", volume)
+                self.assertEqual(agent["attested_client_ca_file"], f"{mount['mountPath']}/ca.crt")
+
+    def test_client_ca_sources_are_validated(self):
+        self.assertFails({"clientCAConfigMapName": "client-ca"}, "are mutually exclusive")
+        self.assertFails({"clientCASecretName": ""}, "or kesAgent.tls.clientCAConfigMapName")
+        self.assertFails({"clientCASecretName": "", "clientCAConfigMapName": "client-ca",
+                          "clientCAConfigMapKey": ""}, "clientCAConfigMapKey is required")
+
+    def test_reload_sidecar(self):
+        spec, agent = self.pod()
+        main, sidecar = spec["containers"]
+        self.assertEqual((main["name"], sidecar["name"]), ("bursa", "kes-agent-tls-reload"))
+        (init,) = spec["initContainers"]
+        self.assertEqual(sidecar["image"], init["image"])
+        self.assertEqual(sidecar["securityContext"], init["securityContext"])
+        self.assertEqual(sidecar["volumeMounts"], [
+            {"name": "kes-agent-tls", "mountPath": "/in/tls", "readOnly": True},
+            {"name": "kes-agent-secrets", "mountPath": "/out"},
+        ])
+        (served,) = [m["mountPath"] for m in main["volumeMounts"] if m["name"] == "kes-agent-secrets"]
+        self.assertEqual(agent["attested_tls_cert_file"], f"{served}/tls.crt")
+        self.assertEqual(agent["attested_tls_key_file"], f"{served}/tls.key")
+
+    def test_reload_sidecar_can_be_disabled(self):
+        spec, _ = self.pod({"kesAgent": {"tls": {"reloadSidecar": {"enabled": False}}}})
+        self.assertEqual([c["name"] for c in spec["containers"]], ["bursa"])
+        self.assertEqual([c["name"] for c in spec["initContainers"]], ["kes-agent-secrets"])
+
 
 FILE_FIXTURE = "kes-agent-file-values.yaml"
 GUARD_DIR = "/var/lib/bursa/kes-agent"
