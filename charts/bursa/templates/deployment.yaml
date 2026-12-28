@@ -372,9 +372,9 @@ spec:
         {{- else if .Values.kesAgent.tls.clientCAConfigMapName }}
         - name: kes-agent-client-ca
           configMap:
-            name: {{ .Values.kesAgent.tls.clientCAConfigMapName }}
+            name: {{ .Values.kesAgent.tls.clientCAConfigMapName | quote }}
             items:
-              - key: {{ .Values.kesAgent.tls.clientCAConfigMapKey }}
+              - key: {{ .Values.kesAgent.tls.clientCAConfigMapKey | quote }}
                 path: ca.crt
         {{- end }}
         {{- if .Values.kesAgent.ageIdentity.secretName }}
