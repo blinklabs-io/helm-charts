@@ -53,6 +53,14 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- if and (eq .Values.mode "kes-agent") (eq (include "bursa.kesAgentStoreType" .) "sqlite") }}
+        # Bursa refuses a SQLite file that its group can access. The default
+        # Always policy adds group read and write to every file on the volume
+        # at each mount; OnRootMismatch skips that while the volume root
+        # already has the fsGroup, setgid and group rwx, as after the first
+        # mount.
+        fsGroupChangePolicy: OnRootMismatch
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       {{- end }}

@@ -1,0 +1,31 @@
+# kes-agent mode with the SQLite store and a sealed key on a persistent volume.
+mode: kes-agent
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+kesAgent:
+  config:
+    kes_agent:
+      attestation_provider: none
+      store:
+        type: sqlite
+        path: /var/lib/bursa/kes-agent/agent.db
+        age_recipients: ["age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq"]
+      profiles:
+        - name: preview-pool
+          cold_vkey_hex: "0000000000000000000000000000000000000000000000000000000000000000"
+          system_start: "2022-10-25T00:00:00Z"
+          slots_per_kes_period: 129600
+          sign_client_spki_sha256: ["1111111111111111111111111111111111111111111111111111111111111111"]
+  tls:
+    secretName: bursa-kes-agent-tls
+    clientCASecretName: bursa-kes-agent-client-ca
+  ageIdentity:
+    secretName: bursa-kes-agent-age
+  extraVolumes:
+    - name: store
+      persistentVolumeClaim:
+        claimName: bursa-kes-agent-store
+  extraVolumeMounts:
+    - name: store
+      mountPath: /var/lib/bursa/kes-agent

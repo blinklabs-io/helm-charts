@@ -318,7 +318,7 @@ The age identity is read once: restart the Deployment after rotating its Secret.
 
 ## KES agent guard store
 
-The agent must not lose its record of signed slots, so the chart accepts two
+The agent must not lose its record of signed slots, so the chart accepts three
 guard stores.
 
 - `kes_agent.store.type: postgres` is shared by any number of replicas.
@@ -332,7 +332,13 @@ guard stores.
   mount containing the path is the one checked, and a path under a mount the
   chart creates (`/run/bursa/kes-agent`, `/tmp`) is refused. Rendering fails
   otherwise. `age_recipients`, `kesAgent.ageIdentity` and `store.dsn_env` need
-  `postgres`.
+  `postgres` (`sqlite` takes the age settings, not `store.dsn_env`).
+- `kes_agent.store.type: sqlite` keeps the guard, and with `age_recipients`
+  and `kesAgent.ageIdentity` the sealed KES key, in the file at `store.path`,
+  so the key survives a restart. It has the `file` store's limits, with
+  `store.path` in place of `guard_file`, which must be unset; `store.dsn_env`
+  and a path containing `?` are refused. The age settings are optional, but
+  set both or neither.
 
 ```yaml
 mode: kes-agent
@@ -362,6 +368,42 @@ kesAgent:
     - name: guard
       mountPath: /var/lib/bursa/kes-agent
 ```
+
+The SQLite store on the same volume:
+
+```yaml
+mode: kes-agent
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+kesAgent:
+  config:
+    kes_agent:
+      store:
+        type: sqlite
+        path: /var/lib/bursa/kes-agent/agent.db
+        age_recipients: ["<this release's age recipient>"]
+      profiles:
+        - name: preview-pool
+          cold_vkey_hex: "<pool cold verification key, hex>"
+          system_start: "2022-10-25T00:00:00Z"
+          slots_per_kes_period: 129600
+          sign_client_spki_sha256: ["<producer client SPKI SHA-256, 64 hex characters>"]
+  ageIdentity:
+    secretName: bursa-kes-agent-age
+  # tls, extraVolumes and extraVolumeMounts as above
+```
+
+The agent creates the database with mode `0600` and refuses it, or a `-wal`,
+`-shm` or `-journal` file beside it, once its group or other users can access
+it. It does not create the directory, so put `store.path` directly under the
+`mountPath`. With the `sqlite` store the chart sets
+`fsGroupChangePolicy: OnRootMismatch`: under the default policy the kubelet
+adds group read and write to every file on the volume at each mount, and the
+agent would refuse its database after the first restart. The kubelet skips
+that while the volume root keeps the `fsGroup`, the setgid bit and group
+`rwx` it set on the first mount, so leave the root's mode alone. A volume
+whose CSI driver applies the `fsGroup` itself may ignore the policy.
 
 `kesAgent.networkPolicy` restricts ingress to the attested listener port. When
 the metrics listener is not loopback, a second rule admits the metrics port.
