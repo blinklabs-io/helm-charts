@@ -284,28 +284,36 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- end -}}
 {{- end -}}
 {{- $store := default dict $k.store -}}
-{{- $pg := eq (toString $store.type) "postgres" -}}
+{{- $storeType := toString (default "" $store.type) -}}
+{{- $pg := eq $storeType "postgres" -}}
+{{- $sqlite := eq $storeType "sqlite" -}}
 {{- if hasKey $store "dsn" -}}
 {{- fail "kesAgent.config.kes_agent.store.dsn must not be set: the config is a ConfigMap; set store.dsn_env and that variable in kesAgent.extraEnv with valueFrom" -}}
 {{- end -}}
 {{- if and $pg (not $store.dsn_env) -}}
 {{- fail "kes_agent.store.type postgres needs store.dsn_env" -}}
 {{- end -}}
-{{- if and (not $pg) (not (has (default "" $store.type) (list "" "file"))) -}}
-{{- fail (printf "kes_agent.store.type must be file or postgres, got %q" (toString $store.type)) -}}
+{{- if not (has $storeType (list "" "file" "postgres" "sqlite")) -}}
+{{- fail (printf "kes_agent.store.type must be file or postgres (or sqlite, for one replica), got %q" $storeType) -}}
 {{- end -}}
-{{- if $pg -}}
+{{- if and $store.path (not $sqlite) -}}
+{{- fail "kes_agent.store.path needs kes_agent.store.type sqlite" -}}
+{{- end -}}
+{{- if or $pg $sqlite -}}
 {{- if or (hasKey $k "guard_file") (gt (len (default list $k.profiles)) 0) -}}
 {{- range $i, $p := (default list $k.profiles) -}}
 {{- if hasKey (default dict $p) "guard_file" -}}
-{{- fail (printf "kes_agent.profiles[%d].guard_file must not be set with the postgres store" $i) -}}
+{{- fail (printf "kes_agent.profiles[%d].guard_file must not be set with the %s store" $i $storeType) -}}
 {{- end -}}
 {{- end -}}
 {{- if hasKey $k "guard_file" -}}
-{{- fail "kes_agent.guard_file must not be set with the postgres store" -}}
+{{- fail (printf "kes_agent.guard_file must not be set with the %s store" $storeType) -}}
 {{- end -}}
 {{- end -}}
-{{- else -}}
+{{- end -}}
+{{- if $sqlite -}}
+{{- include "bursa.validateKesAgentSqliteStore" . -}}
+{{- else if not $pg -}}
 {{- include "bursa.validateKesAgentFileStore" . -}}
 {{- end -}}
 {{- if hasKey $store "age_identity_file" -}}
@@ -364,10 +372,10 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- fail "kes_agent.store.dsn_env needs kes_agent.store.type postgres" -}}
 {{- end -}}
 {{- if .Values.kesAgent.ageIdentity.secretName -}}
-{{- fail "kesAgent.ageIdentity.secretName needs kes_agent.store.type postgres: the sealed key lives in the shared store" -}}
+{{- fail "kesAgent.ageIdentity.secretName needs kes_agent.store.type postgres or sqlite: the sealed key lives in the store" -}}
 {{- end -}}
 {{- if $store.age_recipients -}}
-{{- fail "kes_agent.store.age_recipients needs kes_agent.store.type postgres: the sealed key lives in the shared store" -}}
+{{- fail "kes_agent.store.age_recipients needs kes_agent.store.type postgres or sqlite: the sealed key lives in the store" -}}
 {{- end -}}
 {{- if ne (int .Values.replicaCount) 1 -}}
 {{- fail (printf "kes_agent.store.type file needs replicaCount 1: replicas cannot share a guard file, got %v" .Values.replicaCount) -}}
@@ -388,6 +396,44 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- if not $g.path -}}
 {{- fail (printf "%s is required with kes_agent.store.type file" $g.field) -}}
 {{- end -}}
+{{- include "bursa.validateKesAgentPersistentPath" (dict "root" $ "field" $g.field "path" $g.path "noun" "guard") -}}
+{{- end -}}
+{{- end }}
+
+{{- /* The SQLite store holds the guard and, with the age settings, the sealed
+     key in one file, so it has the file store's single-agent limits. Bursa
+     refuses guard_file and dsn_env with it, and a path containing "?", which
+     SQLite would cut off at the "?" of the DSN Bursa appends. */ -}}
+{{- define "bursa.validateKesAgentSqliteStore" -}}
+{{- $tag := toString .Values.image.tag -}}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" $tag) (semverCompare "<0.30.0-0" $tag) -}}
+{{- fail (printf "kes_agent.store.type sqlite needs bursa 0.30.0 or newer; image.tag is %q" $tag) -}}
+{{- end -}}
+{{- $store := default dict (default dict (default dict .Values.kesAgent.config).kes_agent).store -}}
+{{- if hasKey $store "dsn_env" -}}
+{{- fail "kes_agent.store.dsn_env needs kes_agent.store.type postgres" -}}
+{{- end -}}
+{{- if ne (int .Values.replicaCount) 1 -}}
+{{- fail (printf "kes_agent.store.type sqlite needs replicaCount 1: replicas cannot share a SQLite file, so several need postgres; got %v" .Values.replicaCount) -}}
+{{- end -}}
+{{- if ne (toString (default dict .Values.updateStrategy).type) "Recreate" -}}
+{{- fail "kes_agent.store.type sqlite needs updateStrategy.type Recreate: a surge pod would open the SQLite file beside the old one" -}}
+{{- end -}}
+{{- $path := toString (default "" $store.path) -}}
+{{- if not $path -}}
+{{- fail "kes_agent.store.path is required with kes_agent.store.type sqlite" -}}
+{{- end -}}
+{{- if contains "?" $path -}}
+{{- fail (printf "kes_agent.store.path must not contain \"?\", got %q" $path) -}}
+{{- end -}}
+{{- include "bursa.validateKesAgentPersistentPath" (dict "root" . "field" "kes_agent.store.path" "path" $path "noun" "store") -}}
+{{- end }}
+
+{{- /* Fails unless .path is a clean absolute path on a writable
+     persistentVolumeClaim mounted by kesAgent.extraVolumeMounts. .noun names
+     what the agent keeps there, for the messages. */ -}}
+{{- define "bursa.validateKesAgentPersistentPath" -}}
+{{- $g := . -}}
 {{- if or (not (hasPrefix "/" $g.path)) (ne (clean $g.path) $g.path) -}}
 {{- fail (printf "%s must be a clean absolute path, got %q" $g.field $g.path) -}}
 {{- end -}}
@@ -395,7 +441,7 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
      so a shallower PVC does not count when an emptyDir is mounted below it. */ -}}
 {{- $mount := dict -}}
 {{- $depth := 0 -}}
-{{- range $m := (default list $.Values.kesAgent.extraVolumeMounts) -}}
+{{- range $m := (default list $g.root.Values.kesAgent.extraVolumeMounts) -}}
 {{- $root := clean (toString $m.mountPath) -}}
 {{- if and $root (hasPrefix (printf "%s/" $root) $g.path) (gt (len $root) $depth) -}}
 {{- $mount = $m -}}
@@ -411,21 +457,24 @@ SIGNER_POLICY_HOOK_URL BURSA_SIGNER_SIGNER_POLICY_HOOK_URL SIGNER_JWKS_URL BURSA
 {{- fail (printf "%s must be under the mountPath of a kesAgent.extraVolumeMounts entry, got %q" $g.field $g.path) -}}
 {{- end -}}
 {{- if $mount.readOnly -}}
-{{- fail (printf "%s is under kesAgent.extraVolumeMounts %q, which must not be readOnly: the agent writes the guard" $g.field (toString $mount.name)) -}}
+{{- fail (printf "%s is under kesAgent.extraVolumeMounts %q, which must not be readOnly: the agent writes the %s" $g.field (toString $mount.name) $g.noun) -}}
 {{- end -}}
 {{- $pvc := false -}}
-{{- range $v := (default list $.Values.kesAgent.extraVolumes) -}}
+{{- range $v := (default list $g.root.Values.kesAgent.extraVolumes) -}}
 {{- if and (eq (toString $v.name) (toString $mount.name)) $v.persistentVolumeClaim -}}
 {{- if $v.persistentVolumeClaim.readOnly -}}
-{{- fail (printf "%s is on kesAgent.extraVolumes %q, whose persistentVolumeClaim must not be readOnly: the agent writes the guard" $g.field (toString $v.name)) -}}
+{{- fail (printf "%s is on kesAgent.extraVolumes %q, whose persistentVolumeClaim must not be readOnly: the agent writes the %s" $g.field (toString $v.name) $g.noun) -}}
 {{- end -}}
 {{- $pvc = true -}}
 {{- end -}}
 {{- end -}}
 {{- if not $pvc -}}
-{{- fail (printf "%s must sit on a kesAgent.extraVolumes entry with a persistentVolumeClaim: a guard lost on restart lets the agent sign a second header for a slot" $g.field) -}}
+{{- fail (printf "%s must sit on a kesAgent.extraVolumes entry with a persistentVolumeClaim: a %s lost on restart lets the agent sign a second header for a slot" $g.field $g.noun) -}}
 {{- end -}}
-{{- end -}}
+{{- end }}
+
+{{- define "bursa.kesAgentStoreType" -}}
+{{- toString (default "" (default dict (default dict (default dict .Values.kesAgent.config).kes_agent).store).type) -}}
 {{- end }}
 
 {{- define "bursa.kesAgentConfig" -}}

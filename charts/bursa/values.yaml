@@ -247,7 +247,7 @@ kesAgent:
   # producer in another pod. The control socket stays inside the pod.
   #
   # The guard must survive a restart, or the agent could sign a second
-  # header for a slot it already signed. Two stores are accepted:
+  # header for a slot it already signed. Three stores are accepted:
   # - store.type postgres, shared by any number of replicas; guard_file must
   #   be unset. The DSN is read only from the variable store.dsn_env names:
   #   set that variable in extraEnv with valueFrom.
@@ -256,8 +256,18 @@ kesAgent:
   #   per profile, or kes_agent.guard_file without profiles) an absolute path
   #   under the mountPath of a kesAgent.extraVolumeMounts entry whose
   #   extraVolumes entry is a persistentVolumeClaim (the deepest mount
-  #   containing the path, never one the chart creates). age_recipients,
-  #   ageIdentity and dsn_env need postgres.
+  #   containing the path, never one the chart creates). age_recipients and
+  #   ageIdentity need postgres or sqlite; dsn_env needs postgres.
+  # - store.type sqlite, one file holding the guard and, with age_recipients
+  #   and ageIdentity, the sealed KES key, so the key survives a restart. It
+  #   has the file store's limits, with store.path in place of guard_file
+  #   (which must be unset), and refuses dsn_env. The agent creates the file
+  #   with mode 0600 but not its directory: put it directly under the
+  #   mountPath, such as /var/lib/bursa/kes-agent/agent.db. The chart sets
+  #   fsGroupChangePolicy OnRootMismatch so the kubelet does not make the
+  #   file group-readable on the next mount, which the agent refuses; do not
+  #   change the mode of the volume root, or the kubelet changes every file
+  #   again.
   #
   # One release can serve several pools: list a profile per pool. From bursa
   # 0.24.0, each remote session selects one profile when it is admitted and
@@ -319,8 +329,9 @@ kesAgent:
         limits:
           memory: 32Mi
   ageIdentity:
-    # Secret holding this release's age identity, which unseals the shared
-    # KES key (store.age_recipients must list its recipient).
+    # Secret holding this release's age identity, which unseals the KES key
+    # in the postgres or sqlite store (store.age_recipients must list its
+    # recipient). Set both or neither.
     secretName: ""
     key: identity.txt
   # Extra environment, e.g. the store DSN from a secretKeyRef.

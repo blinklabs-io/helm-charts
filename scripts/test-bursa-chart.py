@@ -667,5 +667,62 @@ class BursaApiServiceTests(unittest.TestCase):
                 self.assertFails({"environment": {"API_LISTEN_PORT": port}}, "between 1 and 65535")
 
 
+class BursaKesAgentSqliteTests(unittest.TestCase):
+    FIXTURE = "kes-agent-sqlite-values.yaml"
+
+    def render_docs(self, values=None):
+        result = render(values, self.FIXTURE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+
+    def assertFails(self, values, message, fixture=FIXTURE):
+        result = render(values, fixture)
+        self.assertNotEqual(result.returncode, 0, "render succeeded")
+        self.assertIn(message, result.stderr)
+
+    def test_sqlite_fixture_renders_with_age_and_on_root_mismatch(self):
+        docs = self.render_docs()
+        deployment = next(d for d in docs if d["kind"] == "Deployment")
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertEqual(pod["securityContext"]["fsGroupChangePolicy"], "OnRootMismatch")
+        config = next(d for d in docs if d["kind"] == "ConfigMap")
+        agent = yaml.safe_load(config["data"]["config.yaml"])["kes_agent"]
+        self.assertEqual(agent["store"]["type"], "sqlite")
+        self.assertEqual(agent["store"]["path"], "/var/lib/bursa/kes-agent/agent.db")
+        self.assertEqual(agent["store"]["age_identity_file"], "/run/bursa/kes-agent-secrets/age-identity.txt")
+
+    def test_sqlite_without_age_renders(self):
+        docs = self.render_docs({
+            "kesAgent": {
+                "ageIdentity": {"secretName": ""},
+                "config": {"kes_agent": {"store": {"age_recipients": []}}},
+            },
+        })
+        deployment = next(d for d in docs if d["kind"] == "Deployment")
+        self.assertEqual(deployment["spec"]["template"]["spec"]["securityContext"]["fsGroupChangePolicy"], "OnRootMismatch")
+
+    def test_non_sqlite_modes_omit_fs_group_change_policy(self):
+        for fixture in ("signer-values.yaml", "kes-agent-values.yaml"):
+            with self.subTest(fixture=fixture):
+                result = render(None, fixture)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+                deployment = next(d for d in docs if d["kind"] == "Deployment")
+                self.assertNotIn("fsGroupChangePolicy", deployment["spec"]["template"]["spec"]["securityContext"])
+
+    def test_sqlite_rejects_invalid_combinations(self):
+        self.assertFails({"image": {"tag": "0.29.1"}}, "needs bursa 0.30.0 or newer")
+        self.assertFails({"replicaCount": 2}, "replicaCount 1")
+        self.assertFails({"updateStrategy": {"type": "RollingUpdate"}}, "updateStrategy.type Recreate")
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"store": {"path": ""}}}}}, "store.path is required")
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"store": {"path": "/var/lib/bursa/kes-agent/agent.db?mode=rw"}}}}}, 'must not contain "?"')
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"store": {"dsn_env": "DSN"}}}}}, "store.dsn_env needs kes_agent.store.type postgres")
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"guard_file": "/var/lib/bursa/kes-agent/guard.json"}}}}, "guard_file must not be set with the sqlite store")
+        self.assertFails({"kesAgent": {"ageIdentity": {"secretName": ""}}}, "kesAgent.ageIdentity.secretName")
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"store": {"age_recipients": []}}}}}, "age_recipients")
+        self.assertFails({"kesAgent": {"config": {"kes_agent": {"store": {"path": "/var/lib/bursa/kes-agent/agent.db"}}}}},
+                         "store.path needs kes_agent.store.type sqlite", "kes-agent-values.yaml")
+
+
 if __name__ == "__main__":
     unittest.main()
