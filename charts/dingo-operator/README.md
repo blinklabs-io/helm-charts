@@ -6,7 +6,7 @@ Deploy the nodes themselves with the [dingonodes](../dingonodes) chart or your
 own `DingoNode` manifests.
 
 Install one release per cluster: the operator reconciles every DingoNode
-cluster-wide, and the CRD and ClusterRoles are cluster-scoped.
+cluster-wide, and the CRDs and ClusterRoles are cluster-scoped.
 
 ## TL;DR
 
@@ -18,16 +18,18 @@ helm install dingo-operator oci://ghcr.io/blinklabs-io/helm-charts/charts/dingo-
 The chart requires Kubernetes 1.30 or later: the CRD's image transition rule
 needs CRD validation ratcheting.
 
-## CRD
+## CRDs
 
-The `DingoNode` CRD ships in `templates/`, not `crds/`, so `helm upgrade`
-also upgrades it.
+The `DingoNode` and `DingoClient` CRDs ship in `templates/`, not `crds/`, so
+`helm upgrade` also upgrades them. A `DingoClient` authorizes one client
+certificate identity on the protected Bark services of the DingoNodes it
+selects.
 
-- `crds.install` (default `true`) renders the CRD. Set it to `false` to manage
-  the CRD yourself.
+- `crds.install` (default `true`) renders both CRDs. Set it to `false` to manage
+  them yourself; the operator needs both.
 - `crds.keep` (default `true`) adds `helm.sh/resource-policy: keep`, so
-  uninstalling the release keeps the CRD and therefore every DingoNode. Set it
-  to `false` to delete them with the release.
+  uninstalling the release keeps the CRDs and therefore every DingoNode and
+  DingoClient. Set it to `false` to delete them with the release.
 
 ## Key Secret access
 
@@ -111,7 +113,7 @@ exit on the unknown flag.
 
 ## Upgrading
 
-1. Upgrade this chart. It carries the operator and the CRD that matches it.
+1. Upgrade this chart. It carries the operator and the CRDs that match it.
 2. Then upgrade or edit the DingoNodes.
 
 A DingoNode that pins its Dingo image by digest must also set
@@ -143,12 +145,12 @@ See [values.yaml](values.yaml) for every setting. Key knobs:
 
 | Key | Description | Default |
 | --- | ----------- | ------- |
-| `image.tag` | Operator image tag; the release whose CRD is bundled | `"0.12.1"` |
+| `image.tag` | Operator image tag; the release whose CRDs are bundled | `"0.13.0"` |
 | `image.digest` | Immutable image digest (`sha256:...`); overrides the tag | `""` |
 | `replicaCount` | Controller replicas; more than one requires `leaderElection.enabled` | `1` |
 | `leaderElection.enabled` | Enable leader election | `false` |
-| `crds.install` | Render the DingoNode CRD | `true` |
-| `crds.keep` | Keep the CRD and every DingoNode on uninstall | `true` |
+| `crds.install` | Render the DingoNode and DingoClient CRDs | `true` |
+| `crds.keep` | Keep the CRDs and every DingoNode and DingoClient on uninstall | `true` |
 | `metrics.port` | Metrics endpoint port | `8080` |
 | `metrics.secure` | Protect the metrics endpoint with authn/authz | `true` |
 | `podMonitor.enabled` | Render a PodMonitor and, with `metrics.secure`, the scraper credentials | `false` |

@@ -1,7 +1,7 @@
 # Dingo operator values
 #
 # Install one release per cluster: the operator reconciles every DingoNode
-# cluster-wide, and the CRD and ClusterRoles are cluster-scoped.
+# cluster-wide, and the CRDs and ClusterRoles are cluster-scoped.
 
 # Only one replica runs the controller at a time. More than one replica
 # requires leaderElection.enabled.
@@ -9,8 +9,8 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/blinklabs-io/dingo-operator
-  # The dingo-operator release whose CRD is bundled in templates/.
-  tag: "0.12.1"
+  # The dingo-operator release whose CRDs are bundled in templates/.
+  tag: "0.13.0"
   # Optional immutable digest (sha256:...). When set, it overrides the tag in
   # the image reference. When empty, the tag above is used.
   digest: ""
@@ -19,9 +19,11 @@ image:
 imagePullSecrets: []
 
 crds:
-  # Install the DingoNode CRD from templates/ so chart upgrades also upgrade it.
+  # Install the DingoNode and DingoClient CRDs from templates/ so chart upgrades
+  # also upgrade them. The operator needs both CRDs.
   install: true
-  # Keep the CRD (and every DingoNode) when the release is uninstalled.
+  # Keep the CRDs (and every DingoNode and DingoClient) when the release is
+  # uninstalled.
   keep: true
 
 leaderElection:
